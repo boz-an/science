@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""Shim that runs the shared finance-desk engine at the plugin root.
+"""Launcher for the finance-desk engine.
 
-Resolves symlinks, so it works whether this skill folder was installed as part
-of the plugin or symlinked into ~/.claude/skills by install.sh.
+Finds the engine (the finskills/ package) next to this file, as in a
+standalone skill uploaded to Claude, or at the plugin root two folders up,
+as in the Claude Code plugin or an install.sh symlink.
 """
 import os
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-sys.path.insert(0, ROOT)
+HERE = os.path.dirname(os.path.realpath(__file__))
+for root in (HERE, os.path.dirname(os.path.dirname(HERE))):
+    if os.path.isfile(os.path.join(root, "finskills", "__init__.py")):
+        sys.path.insert(0, root)
+        break
+else:
+    sys.exit("finance-desk engine (finskills/) not found next to %s or at the plugin root" % __file__)
 
 from finskills.cli import main  # noqa: E402
 

@@ -60,25 +60,47 @@ def implied_vol(market_price, spot, strike, days, rate=0.04, div=0.0, kind="call
 
 
 def parse_leg(text):
-    """'long call 100 2.50 [x2]' / 'short put 95 1.10' / 'long stock 98.5 [x100]'."""
+    """'long call 100 2.50 [x2]' / 'short put 95 1.10' / 'long stock 98.5 [x100]'.
+
+    Option quantities are contracts. Stock quantities are shares; a stock leg
+    without a quantity means one contract's worth (the multiplier, 100).
+    """
     parts = text.lower().replace("@", " ").split()
-    qty = 1.0
+    qty = None
     if parts and parts[-1].startswith("x"):
-        qty = float(parts.pop()[1:])
+        try:
+            qty = float(parts.pop()[1:])
+        except ValueError:
+            raise ValueError("bad quantity in %r: write it as x2, x100" % text)
+        if qty <= 0:
+            raise ValueError("quantity must be positive in %r" % text)
     if len(parts) == 3 and parts[1] == "stock":
         side, kind, price = parts
         strike = 0.0
     elif len(parts) == 4:
         side, kind, strike, price = parts
-        strike = float(strike)
     else:
-        raise ValueError("bad leg %r: use 'long|short call|put STRIKE PREMIUM [xQTY]' or 'long|short stock PRICE [xQTY]'" % text)
+        raise ValueError("bad leg %r: use 'long|short call|put STRIKE PREMIUM [xCONTRACTS]' or 'long|short stock PRICE [xSHARES]'" % text)
     if side not in ("long", "short") or kind not in ("call", "put", "stock"):
         raise ValueError("bad leg %r" % text)
-    return {"side": side, "kind": kind, "strike": strike, "price": float(price), "qty": qty}
+    try:
+        strike, price = float(strike), float(price)
+    except ValueError:
+        raise ValueError("bad number in leg %r" % text)
+    if price < 0 or (kind != "stock" and strike <= 0) or (kind == "stock" and price <= 0):
+        raise ValueError("strike and stock price must be positive, premiums not negative, in %r" % text)
+    return {"side": side, "kind": kind, "strike": strike, "price": price, "qty": qty}
+
+
+def leg_units(leg, multiplier):
+    """Number of underlying units the leg's P&L scales with."""
+    if leg["kind"] == "stock":
+        return leg["qty"] if leg["qty"] is not None else multiplier
+    return (leg["qty"] if leg["qty"] is not None else 1.0) * multiplier
 
 
 def leg_value_at_expiry(leg, s):
+    """P&L per underlying unit at expiry price s."""
     sign = 1 if leg["side"] == "long" else -1
     if leg["kind"] == "stock":
         pnl = s - leg["price"]
@@ -86,17 +108,24 @@ def leg_value_at_expiry(leg, s):
         pnl = max(s - leg["strike"], 0) - leg["price"]
     else:
         pnl = max(leg["strike"] - s, 0) - leg["price"]
-    return sign * pnl * leg["qty"]
+    return sign * pnl
 
 
 def payoff(legs, multiplier=100, points=None):
+    if not legs:
+        raise ValueError("give at least one leg")
+    units = [leg_units(l, multiplier) for l in legs]
+
+    def total(s):
+        return sum(leg_value_at_expiry(l, s) * u for l, u in zip(legs, units))
+
     strikes = [l["strike"] or l["price"] for l in legs]
     lo, hi = min(strikes) * 0.5, max(strikes) * 1.5
     top = max(strikes) * 3
     # Price can't go below zero, so the grid starts there; P&L is piecewise
     # linear, so a still-sloping right edge means unlimited profit or loss.
-    grid = points or [top * i / 1200 for i in range(1201)]
-    pnl = [sum(leg_value_at_expiry(l, s) for l in legs) * multiplier for s in grid]
+    grid = points or sorted(set([top * i / 1200 for i in range(1201)] + strikes))
+    pnl = [total(s) for s in grid]
     breakevens = []
     for i in range(1, len(grid)):
         a, b = pnl[i - 1], pnl[i]
@@ -108,6 +137,7 @@ def payoff(legs, multiplier=100, points=None):
     max_profit = "unlimited" if slope_hi > 1e-9 else max(pnl)
     max_loss = "unlimited" if slope_hi < -1e-9 else min(pnl)
     table_pts = sorted(set([round(x, 2) for x in strikes] + [round(lo + (hi - lo) * i / 8, 2) for i in range(9)]))
-    table = [(s, sum(leg_value_at_expiry(l, s) for l in legs) * multiplier) for s in table_pts]
-    net = sum((l["price"] * l["qty"] * (1 if l["side"] == "long" else -1)) for l in legs if l["kind"] != "stock") * multiplier
-    return {"breakevens": breakevens, "max_profit": max_profit, "max_loss": max_loss, "net_debit": net, "table": table}
+    table = [(s, total(s)) for s in table_pts]
+    net = sum(l["price"] * u * (1 if l["side"] == "long" else -1) for l, u in zip(legs, units) if l["kind"] != "stock")
+    return {"breakevens": breakevens, "max_profit": max_profit, "max_loss": max_loss, "net_debit": net, "table": table,
+            "units": units}

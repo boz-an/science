@@ -16,7 +16,7 @@ from finskills.cli import main  # noqa: E402
 from finskills.http import redact  # noqa: E402
 
 
-def synthetic_bars(symbol="TEST", n=300, drift=0.0005, vol=0.015, seed=1, start=100.0):
+def synthetic_bars(symbol="TEST", n=300, drift=0.0005, vol=0.015, seed=1, start=100.0, currency="USD"):
     rng = random.Random(seed)
     t0 = 1_700_000_000
     t, o, h, l, c, v = [], [], [], [], [], []
@@ -27,7 +27,7 @@ def synthetic_bars(symbol="TEST", n=300, drift=0.0005, vol=0.015, seed=1, start=
         hi, lo = max(op, px) * (1 + abs(rng.gauss(0, vol / 3))), min(op, px) * (1 - abs(rng.gauss(0, vol / 3)))
         t.append(t0 + i * 86400)
         o.append(op), h.append(hi), l.append(lo), c.append(px), v.append(1_000_000 + i)
-    meta = {"symbol": symbol, "regularMarketPrice": c[-1], "gmtoffset": 0, "regularMarketTime": t[-1]}
+    meta = {"symbol": symbol, "regularMarketPrice": c[-1], "gmtoffset": 0, "regularMarketTime": t[-1], "currency": currency}
     return data.Bars(symbol, meta, t, o, h, l, c, list(c), v)
 
 
@@ -228,7 +228,7 @@ class TestFundamentals(unittest.TestCase):
         self.assertAlmostEqual(fundamentals.cagr(s, 3), 0.2)
 
     def test_share_classes_summed(self):
-        self.assertEqual(fundamentals.shares_outstanding(self.facts())[0], 10.0)
+        self.assertEqual(fundamentals.shares_outstanding(self.facts())[0][0], 10.0)
 
     def test_summary_and_price(self):
         s = fundamentals.summarize(self.facts())
@@ -257,7 +257,7 @@ class TestTechnicalAndPortfolio(unittest.TestCase):
         bars = {"AAA": synthetic_bars("AAA", seed=3), "BBB": synthetic_bars("BBB", seed=4)}
         rep = portfolio.analyze(holdings, bars, synthetic_bars("SPY", seed=5))
         self.assertAlmostEqual(sum(p["weight"] for p in rep["positions"]) + rep["cash"] / rep["nav"] * 100, 100.0)
-        self.assertIn("var95_1d_usd", rep["risk"])
+        self.assertIn("var95_1d", rep["risk"])
         self.assertTrue(rep["suggestions"])
 
 

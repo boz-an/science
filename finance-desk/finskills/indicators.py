@@ -41,13 +41,19 @@ def rsi(closes, n=14):
         gains += max(d, 0.0)
         losses += max(-d, 0.0)
     ag, al = gains / n, losses / n
-    out[n] = 100.0 if al == 0 else 100 - 100 / (1 + ag / al)
+    out[n] = _rsi_value(ag, al)
     for i in range(n + 1, len(closes)):
         d = closes[i] - closes[i - 1]
         ag = (ag * (n - 1) + max(d, 0.0)) / n
         al = (al * (n - 1) + max(-d, 0.0)) / n
-        out[i] = 100.0 if al == 0 else 100 - 100 / (1 + ag / al)
+        out[i] = _rsi_value(ag, al)
     return out
+
+
+def _rsi_value(ag, al):
+    if al == 0:
+        return 50.0 if ag == 0 else 100.0  # a flat series is neutral, not overbought
+    return 100 - 100 / (1 + ag / al)
 
 
 def macd(closes, fast=12, slow=26, signal=9):
@@ -135,6 +141,8 @@ def max_drawdown(closes):
 
 def covariance(a, b):
     n = min(len(a), len(b))
+    if n < 2:
+        return float("nan")
     a, b = a[-n:], b[-n:]
     ma, mb = mean(a), mean(b)
     return sum((x - ma) * (y - mb) for x, y in zip(a, b)) / (n - 1)
@@ -143,13 +151,13 @@ def covariance(a, b):
 def correlation(a, b):
     n = min(len(a), len(b))
     sa, sb = stdev(a[-n:]), stdev(b[-n:])
-    return covariance(a, b) / (sa * sb) if sa and sb else float("nan")
+    return covariance(a, b) / (sa * sb) if sa and sb and sa == sa and sb == sb else float("nan")
 
 
 def beta(asset, market):
     n = min(len(asset), len(market))
     vm = stdev(market[-n:]) ** 2
-    return covariance(asset, market) / vm if vm else float("nan")
+    return covariance(asset, market) / vm if vm and vm == vm else float("nan")
 
 
 def percentile(xs, q):

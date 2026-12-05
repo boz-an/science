@@ -46,6 +46,12 @@ def capm_wacc(rf, beta, market_cap, debt, erp=0.05, credit_spread=0.015, tax=0.2
 
 
 def scenarios(fcf0, base_g, wacc, net_cash, shares, tg=0.025, spread_g=0.05, spread_w=0.01):
+    if wacc - spread_w <= tg + 0.005:
+        raise ValueError("discount rate %.2f%% is too close to terminal growth %.2f%%: the bull case "
+                         "(WACC -%.0fpp, terminal +0.5pp) needs WACC at least %.1fpp above terminal growth"
+                         % (wacc * 100, tg * 100, spread_w * 100, (spread_w + 0.005) * 100))
+    if shares <= 0:
+        raise ValueError("share count must be positive")
     cases = {
         "bear": (base_g - spread_g, wacc + spread_w, tg - 0.005),
         "base": (base_g, wacc, tg),

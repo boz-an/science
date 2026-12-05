@@ -1,6 +1,6 @@
 """Technical snapshot: trend, momentum, volatility, levels, rule-based signals."""
 
-from . import indicators as ind
+from . import data, indicators as ind
 
 
 def _last(xs):
@@ -60,16 +60,28 @@ def snapshot(bars, bench=None):
     s["support"] = sorted(below, key=lambda x: -x["level"])[:3]
     s["resistance"] = sorted(above, key=lambda x: x["level"])[:3]
 
-    if bench is not None and len(bench.adj) > 64:
-        bc = bench.adj
+    if bench is not None and len(bench.adj) > 1:
+        dates, bdates = bars.dates(), bench.dates()
         for k, n in (("rel_3m", 63), ("rel_12m", 252)):
-            ra, rb = ind.total_return(c, n), ind.total_return(bc, n)
-            s[k] = (ra - rb) if ra is not None and rb is not None else None
+            s[k] = relative_return(dates, c, bdates, bench.adj, n)
         s["benchmark"] = bench.symbol
 
     s["trend"] = classify_trend(price, s20, s50, s200)
     s["signals"] = signals(s)
     return s
+
+
+def relative_return(dates, closes, bdates, bcloses, bars_back):
+    """Stock return over its last `bars_back` bars minus the benchmark's return over
+    the same calendar dates (aligned by date, so different holidays don't skew it)."""
+    if len(closes) <= bars_back or not closes[-1 - bars_back]:
+        return None
+    d0, d1 = dates[-1 - bars_back], dates[-1]
+    b0 = data.value_on_or_before(bdates, bcloses, d0)
+    b1 = data.value_on_or_before(bdates, bcloses, d1)
+    if not b0 or not b1:
+        return None
+    return (closes[-1] / closes[-1 - bars_back] - 1) - (b1 / b0 - 1)
 
 
 def classify_trend(price, s20, s50, s200):
